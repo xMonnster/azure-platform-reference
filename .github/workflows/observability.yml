@@ -43,7 +43,14 @@ jobs:
           done
           echo "targets reporting: $n"; [ "$n" -ge 2 ]
       - name: Recording rules evaluate
-        run: curl -s 'localhost:9090/api/v1/query?query=statusapi:check_errors:ratio_rate5m' | jq -e '.data.result | length >= 2'
+        # rate() needs at least two scrapes plus one rule evaluation - poll instead of asserting once
+        run: |
+          for _ in $(seq 1 24); do
+            curl -s 'localhost:9090/api/v1/query?query=statusapi:check_errors:ratio_rate5m' \
+              | jq -e '.data.result | length >= 2' && exit 0
+            sleep 5
+          done
+          exit 1
       - name: Logs arrive in Loki
         run: |
           for _ in $(seq 1 20); do

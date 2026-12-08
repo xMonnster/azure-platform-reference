@@ -13,7 +13,13 @@ RUN uv sync --frozen --no-dev --no-editable
 FROM python:3.13-slim AS runtime
 ARG GIT_SHA=unknown
 ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 GIT_SHA=${GIT_SHA}
-RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app
+# Pull in Debian security fixes newer than the base image, and drop pip/setuptools:
+# the app never installs anything at runtime, and pip vendors its own (often outdated) libraries.
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/* \
+ && python -m pip uninstall -y pip setuptools \
+ && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 COPY --from=build /opt/venv /opt/venv
 USER 10001
 EXPOSE 8080

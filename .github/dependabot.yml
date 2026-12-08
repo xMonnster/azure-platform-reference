@@ -11,6 +11,5 @@ updates:
   - package-ecosystem: docker
     directory: /app
     schedule: { interval: weekly }
-  - package-ecosystem: terraform
-    directories: ["/infra/tofu/envs/dev", "/infra/tofu/identity"]
-    schedule: { interval: weekly }
+# OpenTofu providers are not listed here: Dependabot cannot update lock files that point at
+# registry.opentofu.org. Provider bumps are done with `tofu init -upgrade` in a PR (or Renovate).
