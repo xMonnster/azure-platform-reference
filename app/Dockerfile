@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # --- build stage: resolve deps with uv into a venv ---
-FROM python:3.13-slim AS build
+FROM python:3.15-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.5 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/opt/venv
 WORKDIR /src
@@ -10,7 +10,7 @@ COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable
 
 # --- runtime stage: no compiler, no package manager, non-root ---
-FROM python:3.13-slim AS runtime
+FROM python:3.15-slim AS runtime
 ARG GIT_SHA=unknown
 ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 GIT_SHA=${GIT_SHA}
 # Pull in Debian security fixes newer than the base image, and drop pip/setuptools:
