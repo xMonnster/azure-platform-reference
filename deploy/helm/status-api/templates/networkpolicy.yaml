@@ -1,0 +1,20 @@
+{{- if .Values.networkPolicy.enabled }}
+# Default-deny ingress for the app; only the ingress controller and Prometheus may connect.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "status-api.fullname" . }}
+  labels: {{- include "status-api.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "status-api.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ .Values.networkPolicy.ingressNamespace }} }
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ .Values.networkPolicy.monitoringNamespace }} }
+      ports:
+        - { port: http }
+{{- end }}

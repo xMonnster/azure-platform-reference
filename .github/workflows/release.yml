@@ -1,0 +1,56 @@
+# Release v1.2.3 -> image ghcr.io/<owner>/status-api:1.2.3 (scanned, signed)
+#            -> GitHub release with generated notes
+#            -> PR that promotes the version to dev (GitOps: merge = deploy)
+name: release
+
+on:
+  workflow_dispatch:       # in production: on push of tags v*.*.*
+    inputs:
+      version:
+        description: Version tag, e.g. v1.2.3
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      security-events: write
+    uses: ./.github/workflows/_container.yml
+    with:
+      image: status-api
+      context: app
+      push: true
+      tag: ${{ inputs.version }}
+
+  release:
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          tag_name: ${{ inputs.version }}
+          generate_release_notes: true
+      - name: Bump dev image tag
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          version="${VERSION#v}"
+          yq -i ".image.tag = \"${version}\"" deploy/argocd/envs/dev/values.yaml
+      - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          branch: release/promote-dev-${{ inputs.version }}
+          title: "deploy(dev): status-api ${{ inputs.version }}"
+          commit-message: "deploy(dev): status-api ${{ inputs.version }}"
+          body: |
+            Promotes status-api ${{ inputs.version }} to dev.
+            Image digest: `${{ needs.image.outputs.digest }}`
+          labels: deploy, dev

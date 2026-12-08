@@ -1,0 +1,16 @@
+image:
+  tag: "0.1.0"   # promoted from dev by PR, never edited by hand
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+ingress:
+  enabled: true
+  host: status.example.com
+serviceMonitor:
+  enabled: true
+existingSecret: status-api-secrets
+checkTargets:
+  github: https://www.githubstatus.com/api/v2/status.json
+  cloudflare: https://www.cloudflarestatus.com/api/v2/status.json
+  azure: https://azure.status.microsoft/en-us/status/feed/

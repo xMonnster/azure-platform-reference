@@ -1,0 +1,36 @@
+name: scripts-ci
+
+on:
+  workflow_dispatch: {}   # showcase repo: run manually; see README for the PR/push triggers used in production
+
+permissions:
+  contents: read
+
+jobs:
+  bash:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: shellcheck --severity=warning scripts/bash/*.sh
+
+  powershell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: PSScriptAnalyzer + Pester
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          $issues = Get-ChildItem scripts/powershell -Filter *.ps1 -Exclude *.Tests.ps1 |
+            ForEach-Object { Invoke-ScriptAnalyzer -Path $_.FullName -Severity Warning,Error }
+          $issues | Format-Table -AutoSize
+          if ($issues) { exit 1 }
+          Invoke-Pester scripts/powershell -CI
+
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uvx ruff check scripts/python
+      - run: uvx --with pytest pytest scripts/python -q

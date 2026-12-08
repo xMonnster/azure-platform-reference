@@ -1,0 +1,4 @@
+resource_group_name  = "rg-tfstate-weu"
+storage_account_name = "sttfstateplatformweu"
+container_name       = "tfstate"
+key                  = "platform/dev.tfstate"

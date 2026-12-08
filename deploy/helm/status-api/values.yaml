@@ -1,0 +1,48 @@
+replicaCount: 2
+
+image:
+  repository: ghcr.io/xmonnster/status-api
+  tag: ""            # defaults to .Chart.AppVersion; CI pins it to an immutable digest/sha
+  pullPolicy: IfNotPresent
+
+# name=url pairs checked on every /api/v1/checks call
+checkTargets: {}
+#  keycloak: https://sso.example.com/realms/master/.well-known/openid-configuration
+#  openbao: https://vault.example.com/v1/sys/health
+
+logLevel: INFO
+
+# Secret synced by External Secrets Operator from OpenBao (see security/external-secrets)
+existingSecret: ""
+
+resources:
+  requests: { cpu: 50m, memory: 96Mi }
+  limits: { memory: 192Mi }   # no CPU limit on purpose: avoids CFS throttling
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+ingress:
+  enabled: false
+  className: nginx
+  host: status.example.com
+  tls: true
+
+serviceMonitor:
+  enabled: false   # requires prometheus-operator CRDs
+  interval: 30s
+
+networkPolicy:
+  enabled: true
+  ingressNamespace: ingress-nginx
+  monitoringNamespace: monitoring
+
+nodeSelector: {}
+tolerations: []

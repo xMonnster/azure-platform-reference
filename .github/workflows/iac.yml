@@ -1,0 +1,114 @@
+name: iac
+
+on:
+  workflow_dispatch: {}   # showcase repo: run manually; see README for the PR/push triggers used in production
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false   # never kill a running tofu job - it may hold the state lock
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        root: [modules/network, modules/aks, modules/github-oidc, envs/dev, identity]
+    defaults:
+      run:
+        working-directory: infra/tofu/${{ matrix.root }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+      - run: tofu fmt -check -diff -recursive
+      - run: tofu init -backend=false -input=false
+      - run: tofu validate
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+      - run: |
+          tflint --init --config "$GITHUB_WORKSPACE/infra/tofu/.tflint.hcl"
+          tflint --config "$GITHUB_WORKSPACE/infra/tofu/.tflint.hcl" --format compact
+
+  security:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Trivy misconfiguration scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: infra
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+
+  identity-guardrails:
+    # Fails the PR if temporary access in groups.yaml has expired,
+    # without needing Azure credentials.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check access expiry dates
+        run: |
+          rc=0
+          while read -r group expires; do
+            if [[ "$expires" < "$(date +%F)" || "$expires" == "$(date +%F)" ]]; then
+              echo "::error file=infra/tofu/identity/groups.yaml::$group expired on $expires"
+              rc=1
+            fi
+          done < <(yq '.groups | to_entries | .[] | select(.value.expires) | .key + " " + .value.expires' \
+                     infra/tofu/identity/groups.yaml)
+          exit $rc
+
+  plan:
+    # Runs only once Azure OIDC is configured (repo variable AZURE_CLIENT_ID).
+    # No client secret exists anywhere - GitHub exchanges its OIDC token for an Entra ID token.
+    if: github.event_name == 'pull_request' && vars.AZURE_CLIENT_ID != ''
+    needs: [validate, security]
+    runs-on: ubuntu-latest
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_state_passphrase: ${{ secrets.TF_STATE_PASSPHRASE }}
+    defaults:
+      run:
+        working-directory: infra/tofu/envs/dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_wrapper: false
+      - run: tofu init -input=false -backend-config=backend.hcl
+      - id: plan
+        run: |
+          set -o pipefail
+          tofu plan -input=false -lock-timeout=5m -no-color -out=tfplan | tee plan.txt
+      - name: Comment plan on the PR
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const plan = fs.readFileSync('infra/tofu/envs/dev/plan.txt', 'utf8');
+            const summary = (plan.match(/Plan: .*|No changes\..*/) || ['(no summary)'])[0];
+            const body = [
+              '### tofu plan - envs/dev',
+              `**${summary}**`,
+              '<details><summary>Full plan</summary>',
+              '',
+              '```hcl',
+              plan.slice(-60000),
+              '```',
+              '</details>',
+            ].join('\n');
+            await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body });

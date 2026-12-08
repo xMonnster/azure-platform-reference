@@ -1,0 +1,8 @@
+cve,cvss,asset,environment,internet_facing,fix_available
+CVE-2024-3400,10.0,fw-edge-01,prod,true,true
+CVE-2023-44487,7.5,ingress-nginx,prod,true,true
+CVE-2024-6387,8.1,vm-jumphost-01,prod,false,true
+CVE-2023-4863,8.8,laptop-fleet,prod,false,true
+CVE-2024-21626,8.6,aks-dev-nodes,dev,false,true
+CVE-2022-40897,5.9,ci-runner-image,dev,false,true
+CVE-2023-5678,5.3,status-api-image,dev,false,false

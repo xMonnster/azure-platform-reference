@@ -1,0 +1,80 @@
+# SLO: each upstream dependency is reachable in 99% of checks over 30 days.
+# Multi-window, multi-burn-rate alerts (Google SRE Workbook, ch. 5):
+#   page  - 2% of the monthly budget burned in 1h  (burn rate 14.4)
+#   ticket - 10% of the monthly budget burned in 3d (burn rate 1)
+groups:
+  - name: status-api-slo.recording
+    rules:
+      - record: statusapi:check_errors:ratio_rate5m
+        expr: |
+          sum by (target) (rate(statusapi_checks_total{result="failure"}[5m]))
+          /
+          sum by (target) (rate(statusapi_checks_total[5m]))
+      - record: statusapi:check_errors:ratio_rate30m
+        expr: |
+          sum by (target) (rate(statusapi_checks_total{result="failure"}[30m]))
+          /
+          sum by (target) (rate(statusapi_checks_total[30m]))
+      - record: statusapi:check_errors:ratio_rate1h
+        expr: |
+          sum by (target) (rate(statusapi_checks_total{result="failure"}[1h]))
+          /
+          sum by (target) (rate(statusapi_checks_total[1h]))
+      - record: statusapi:check_errors:ratio_rate6h
+        expr: |
+          sum by (target) (rate(statusapi_checks_total{result="failure"}[6h]))
+          /
+          sum by (target) (rate(statusapi_checks_total[6h]))
+      - record: statusapi:check_errors:ratio_rate3d
+        expr: |
+          sum by (target) (rate(statusapi_checks_total{result="failure"}[3d]))
+          /
+          sum by (target) (rate(statusapi_checks_total[3d]))
+      - record: statusapi:http_request_duration_seconds:p95_5m
+        expr: histogram_quantile(0.95, sum by (le, path) (rate(statusapi_http_request_duration_seconds_bucket[5m])))
+
+  - name: status-api-slo.alerts
+    rules:
+      - alert: DependencyErrorBudgetFastBurn
+        expr: |
+          statusapi:check_errors:ratio_rate1h > (14.4 * 0.01)
+          and
+          statusapi:check_errors:ratio_rate5m > (14.4 * 0.01)
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.target }} burns its error budget 14x too fast"
+          description: "{{ $value | humanizePercentage }} of checks failed in the last hour."
+          runbook_url: https://github.com/xMonnster/azure-platform-reference/blob/main/docs/runbooks/slo-burn-rate.md
+
+      - alert: DependencyErrorBudgetSlowBurn
+        expr: |
+          statusapi:check_errors:ratio_rate6h > (6 * 0.01)
+          and
+          statusapi:check_errors:ratio_rate30m > (6 * 0.01)
+        for: 15m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.target }} burns its error budget 6x too fast"
+          runbook_url: https://github.com/xMonnster/azure-platform-reference/blob/main/docs/runbooks/slo-burn-rate.md
+
+      - alert: DependencyDown
+        expr: max_over_time(statusapi_check_up[5m]) == 0
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.target }} failed every check for 10 minutes"
+
+      - alert: StatusApiHighLatency
+        expr: statusapi:http_request_duration_seconds:p95_5m{path="/api/v1/checks"} > 2
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "p95 latency of /api/v1/checks is {{ $value | humanizeDuration }}"
+
+      - alert: StatusApiScrapeMissing
+        expr: absent(up{job="status-api"} == 1)
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "Prometheus cannot scrape status-api"

@@ -1,0 +1,54 @@
+# Proves the observability lab works end to end on a GitHub runner:
+# alert rules unit-tested, stack started, metrics scraped, recording rules evaluated,
+# logs in Loki, dashboard provisioned in Grafana.
+name: observability
+
+on:
+  workflow_dispatch: {}   # showcase repo: run manually; see README for the PR/push triggers used in production
+
+permissions:
+  contents: read
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: promtool check + unit tests
+        run: |
+          docker run --rm -v "$PWD/observability/prometheus:/etc/prometheus:ro" -w /etc/prometheus \
+            --entrypoint sh prom/prometheus:v3.16.0 -c \
+            "promtool check config prometheus.yml && promtool check rules rules/slo.yml && promtool test rules tests/slo_test.yml"
+
+  lab:
+    needs: rules
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: observability
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker compose up -d --build --wait --wait-timeout 180 status-api prometheus loki grafana
+      - run: docker compose up -d traffic alloy
+      - name: Wait for data to flow
+        run: |
+          for i in $(seq 1 30); do
+            n=$(curl -s 'localhost:9090/api/v1/query?query=statusapi_check_up' | jq '.data.result | length')
+            [ "$n" -ge 2 ] && break; sleep 5
+          done
+          echo "targets reporting: $n"; [ "$n" -ge 2 ]
+      - name: Recording rules evaluate
+        run: curl -s 'localhost:9090/api/v1/query?query=statusapi:check_errors:ratio_rate5m' | jq -e '.data.result | length >= 2'
+      - name: Logs arrive in Loki
+        run: |
+          for i in $(seq 1 20); do
+            docker compose exec -T loki wget -qO- 'http://localhost:3100/loki/api/v1/labels' | jq -e '.data | index("container")' && exit 0
+            sleep 5
+          done
+          exit 1
+      - name: Dashboard provisioned in Grafana
+        run: curl -fs localhost:3000/api/dashboards/uid/status-api-slo | jq -e '.dashboard.panels | length >= 8'
+      - if: always()
+        run: docker compose logs --tail=50
+      - if: always()
+        run: docker compose down -v

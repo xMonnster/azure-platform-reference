@@ -1,0 +1,39 @@
+# Unit tests for alert rules:  promtool test rules prometheus/tests/slo_test.yml
+rule_files: [../rules/slo.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      # one check per minute: flaky succeeds for 1h, then fails for 1h
+      - series: 'statusapi_checks_total{target="flaky",result="success"}'
+        values: '0+1x60 60x60'
+      - series: 'statusapi_checks_total{target="flaky",result="failure"}'
+        values: '0x60 0+1x60'
+      - series: 'statusapi_checks_total{target="stable",result="success"}'
+        values: '0+1x120'
+      - series: 'statusapi_checks_total{target="stable",result="failure"}'
+        values: '0x120'
+      - series: 'statusapi_check_up{target="flaky"}'
+        values: '1x60 0x60'
+      - series: 'statusapi_check_up{target="stable"}'
+        values: '1x120'
+      - series: 'up{job="status-api"}'
+        values: '1x120'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: DependencyErrorBudgetFastBurn
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: DependencyErrorBudgetFastBurn
+        exp_alerts:
+          - exp_labels: { severity: page, target: flaky }
+            exp_annotations:
+              summary: "flaky burns its error budget 14x too fast"
+              description: "32.39% of checks failed in the last hour."  # rate() extrapolation
+              runbook_url: https://github.com/xMonnster/azure-platform-reference/blob/main/docs/runbooks/slo-burn-rate.md
+      - eval_time: 80m
+        alertname: DependencyDown
+        exp_alerts:
+          - exp_labels: { severity: page, target: flaky }
+            exp_annotations:
+              summary: "flaky failed every check for 10 minutes"

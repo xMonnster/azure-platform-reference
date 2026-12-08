@@ -1,0 +1,69 @@
+# Local observability lab: app + flaky upstream + Prometheus + Loki + Alloy + Grafana.
+#   podman compose up -d --build      (or: docker compose up -d --build)
+#   Grafana: http://localhost:3000  (anonymous viewer, dashboard "status-api / SLO")
+name: platform-lab
+
+services:
+  status-api:
+    build: ../app
+    environment:
+      # "flaky" fails ~10% of the time so the SLO / burn-rate alerts have something to show
+      CHECK_TARGETS: "httpbin=http://httpbin:8080/status/200,flaky=http://httpbin:8080/unstable?failure_rate=0.1"
+    ports: ["8080:8080"]
+    labels: { logging: "alloy" }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz')"]
+      interval: 5s
+      retries: 10
+
+  httpbin:
+    image: docker.io/mccutchen/go-httpbin:2.26.0
+
+  traffic:
+    # synthetic client so dashboards are not empty
+    image: docker.io/curlimages/curl:8.17.0
+    entrypoint: ["/bin/sh", "-c", "while true; do curl -s -o /dev/null status-api:8080/api/v1/checks; sleep 2; done"]
+    depends_on: [status-api]
+
+  prometheus:
+    image: docker.io/prom/prometheus:v3.16.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--web.enable-lifecycle"]
+    volumes:
+      - ./prometheus:/etc/prometheus:ro,Z
+    ports: ["9090:9090"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
+      interval: 5s
+      retries: 20
+
+  loki:
+    image: docker.io/grafana/loki:3.7.11
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./loki/loki.yaml:/etc/loki/loki.yaml:ro,Z
+    # distroless image (no shell/wget) - readiness is checked from outside via /ready
+
+  alloy:
+    image: docker.io/grafana/alloy:v1.22.0
+    command: ["run", "/etc/alloy/config.alloy", "--server.http.listen-addr=0.0.0.0:12345"]
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro,Z
+      # Docker socket, or the Podman one: export DOCKER_SOCK=$XDG_RUNTIME_DIR/podman/podman.sock
+      - ${DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock:ro
+    depends_on: [loki]
+
+  grafana:
+    image: docker.io/grafana/grafana:13.3.2
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/status-api.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro,Z
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro,Z
+    ports: ["3000:3000"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 5s
+      retries: 20
+    depends_on: [prometheus, loki]

@@ -1,0 +1,9 @@
+replicaCount: 1
+image:
+  tag: "0.1.0"   # bumped automatically by the release workflow
+logLevel: DEBUG
+podDisruptionBudget:
+  enabled: false
+checkTargets:
+  github: https://www.githubstatus.com/api/v2/status.json
+  cloudflare: https://www.cloudflarestatus.com/api/v2/status.json

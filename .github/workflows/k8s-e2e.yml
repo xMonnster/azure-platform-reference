@@ -1,0 +1,71 @@
+name: k8s-e2e
+
+on:
+  workflow_dispatch: {}   # showcase repo: run manually; see README for the PR/push triggers used in production
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CHART: deploy/helm/status-api
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - name: Install kubeconform
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz \
+            | sudo tar -xz -C /usr/local/bin kubeconform
+      - name: Lint chart
+        run: helm lint "$CHART" --strict
+      - name: Render every environment and validate against the Kubernetes schema
+        run: |
+          for values in deploy/argocd/envs/*/values.yaml; do
+            echo "::group::$values"
+            helm template status-api "$CHART" -f "$values" \
+              | kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.33.0
+            echo "::endgroup::"
+          done
+
+  kind:
+    needs: static
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: e2e
+      - name: Build image and load it into kind
+        run: |
+          docker build -t local/status-api:e2e app
+          kind load docker-image local/status-api:e2e --name e2e
+      - name: Deploy with Helm
+        run: |
+          helm upgrade --install status-api "$CHART" -n e2e --create-namespace --wait --timeout 3m \
+            --set image.repository=local/status-api --set image.tag=e2e --set image.pullPolicy=Never \
+            --set networkPolicy.enabled=false \
+            --set checkTargets.github=https://www.githubstatus.com/api/v2/status.json
+      - name: Smoke test
+        run: |
+          kubectl -n e2e port-forward svc/status-api 8080:80 &
+          sleep 3
+          curl -fsS localhost:8080/healthz
+          curl -fsS localhost:8080/api/v1/version
+          curl -fsS localhost:8080/metrics | grep -q statusapi_http_requests_total
+      - name: Rolling update keeps the service available
+        run: |
+          kubectl -n e2e rollout restart deploy/status-api
+          kubectl -n e2e rollout status deploy/status-api --timeout=2m
+      - name: Debug on failure
+        if: failure()
+        run: |
+          kubectl get events -A --sort-by=.lastTimestamp | tail -40
+          kubectl -n e2e describe pods
+          kubectl -n e2e logs -l app.kubernetes.io/name=status-api --tail=100

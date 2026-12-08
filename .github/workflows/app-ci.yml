@@ -1,0 +1,42 @@
+name: app-ci
+
+on:
+  workflow_dispatch: {}   # showcase repo: run manually; see README for the PR/push triggers used in production
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - name: Lint
+        run: |
+          uv run ruff check --output-format=github .
+          uv run ruff format --check .
+      - name: Test
+        run: uv run pytest
+
+  container:
+    needs: test
+    permissions:
+      contents: read
+      packages: write          # push to GHCR (main only)
+      id-token: write          # keyless cosign signing
+      security-events: write   # upload Trivy SARIF to the Security tab
+    uses: ./.github/workflows/_container.yml
+    with:
+      image: status-api
+      context: app
+      push: ${{ github.event_name == 'push' }}

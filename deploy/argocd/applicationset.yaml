@@ -1,0 +1,47 @@
+# One ApplicationSet renders one Argo CD Application per environment directory.
+# Adding an environment = adding envs/<name>/values.yaml in a PR. Merge = deploy.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: status-api
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/xMonnster/azure-platform-reference.git
+        revision: main
+        files:
+          - path: deploy/argocd/envs/*/values.yaml
+  template:
+    metadata:
+      name: 'status-api-{{ index .path.segments 3 }}'
+      labels:
+        env: '{{ index .path.segments 3 }}'
+    spec:
+      project: platform
+      sources:
+        - repoURL: https://github.com/xMonnster/azure-platform-reference.git
+          targetRevision: main
+          path: deploy/helm/status-api
+          helm:
+            releaseName: status-api
+            valueFiles:
+              - '$values/{{ .path.path }}/values.yaml'
+        - repoURL: https://github.com/xMonnster/azure-platform-reference.git
+          targetRevision: main
+          ref: values
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: 'status-api-{{ index .path.segments 3 }}'
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true      # manual kubectl edits are reverted - git is the source of truth
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true
+        retry:
+          limit: 3
+          backoff: { duration: 10s, factor: 2, maxDuration: 2m }

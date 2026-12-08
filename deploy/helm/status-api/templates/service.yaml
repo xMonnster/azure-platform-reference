@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "status-api.fullname" . }}
+  labels: {{- include "status-api.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "status-api.selectorLabels" . | nindent 4 }}
+  ports:
+    - { name: http, port: 80, targetPort: http }

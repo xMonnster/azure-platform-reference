@@ -1,0 +1,31 @@
+# AppProject = guardrails: which repos may deploy, to which namespaces, which kinds.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+spec:
+  description: Platform team workloads
+  sourceRepos:
+    - https://github.com/xMonnster/azure-platform-reference.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: 'status-api-*'
+  clusterResourceWhitelist:
+    - { group: "", kind: Namespace }
+  namespaceResourceBlacklist:
+    - { group: "", kind: ResourceQuota }
+    - { group: "", kind: LimitRange }
+  roles:
+    - name: read-only
+      description: Developers can see status and logs, not sync
+      policies:
+        - p, proj:platform:read-only, applications, get, platform/*, allow
+      groups:
+        - sg-app-developers   # Entra ID group, see infra/tofu/identity
+  syncWindows:
+    - kind: deny              # no automatic prod changes during business-critical hours
+      schedule: "0 8 * * 1-5"
+      duration: 2h
+      applications: ["status-api-prod"]
+      manualSync: true

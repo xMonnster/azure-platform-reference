@@ -1,0 +1,19 @@
+# Access as code: every change to who-has-access is a reviewed pull request
+# with an audit trail in git. Fictional users/domain.
+groups:
+  sg-platform-admins:
+    description: AKS cluster-admin, Owner on platform subscriptions
+    owners: [anna.nowak@example.com]
+    members: [anna.nowak@example.com, jan.kowalski@example.com]
+    privileged: true           # requires PIM activation, see README
+
+  sg-app-developers:
+    description: Read-only in Argo CD, AKS RBAC Reader on app namespaces
+    owners: [anna.nowak@example.com]
+    members: [piotr.zielinski@example.com, maria.wisniewska@example.com]
+
+  sg-db-readers-prod:
+    description: Read-only PostgreSQL access in prod (Entra auth)
+    owners: [jan.kowalski@example.com]
+    members: [maria.wisniewska@example.com]
+    expires: "2027-03-31"      # temporary access - CI fails after this date

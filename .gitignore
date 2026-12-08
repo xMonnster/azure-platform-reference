@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.coverage
+.terraform/
+*.tfstate*
+tfplan
+plan.txt
+backend.hcl
+triage/
+offboarding-audit/
