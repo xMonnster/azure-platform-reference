@@ -1,7 +1,12 @@
 name: iac
 
 on:
-  workflow_dispatch: {}   # showcase repo: run manually; see README for the PR/push triggers used in production
+  workflow_dispatch: {}
+  pull_request:
+    paths: ["infra/**", ".github/workflows/iac.yml"]
+  push:
+    branches: [main]
+    paths: ["infra/**", ".github/workflows/iac.yml"]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -27,7 +32,9 @@ jobs:
       - run: tofu init -backend=false -input=false
       - run: tofu validate
       - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
-      - run: |
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}   # avoids API rate limits when downloading the ruleset
+        run: |
           tflint --init --config "$GITHUB_WORKSPACE/infra/tofu/.tflint.hcl"
           tflint --config "$GITHUB_WORKSPACE/infra/tofu/.tflint.hcl" --format compact
 

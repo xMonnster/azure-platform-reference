@@ -4,11 +4,13 @@
 name: release
 
 on:
-  workflow_dispatch:       # in production: on push of tags v*.*.*
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
     inputs:
       version:
-        description: Version tag, e.g. v1.2.3
-        required: true
+        description: Version tag, e.g. v1.2.3 (manual runs only)
+        required: false
 
 permissions:
   contents: read
@@ -25,7 +27,7 @@ jobs:
       image: status-api
       context: app
       push: true
-      tag: ${{ inputs.version }}
+      tag: ${{ inputs.version || github.ref_name }}
 
   release:
     needs: image
@@ -37,20 +39,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
-          tag_name: ${{ inputs.version }}
+          tag_name: ${{ inputs.version || github.ref_name }}
           generate_release_notes: true
       - name: Bump dev image tag
         env:
-          VERSION: ${{ inputs.version }}
+          RELEASE_TAG: ${{ inputs.version || github.ref_name }}
         run: |
-          version="${VERSION#v}"
+          version="${RELEASE_TAG#v}"
           yq -i ".image.tag = \"${version}\"" deploy/argocd/envs/dev/values.yaml
       - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
-          branch: release/promote-dev-${{ inputs.version }}
-          title: "deploy(dev): status-api ${{ inputs.version }}"
-          commit-message: "deploy(dev): status-api ${{ inputs.version }}"
+          branch: release/promote-dev-${{ inputs.version || github.ref_name }}
+          title: "deploy(dev): status-api ${{ inputs.version || github.ref_name }}"
+          commit-message: "deploy(dev): status-api ${{ inputs.version || github.ref_name }}"
           body: |
-            Promotes status-api ${{ inputs.version }} to dev.
+            Promotes status-api ${{ inputs.version || github.ref_name }} to dev.
             Image digest: `${{ needs.image.outputs.digest }}`
           labels: deploy, dev

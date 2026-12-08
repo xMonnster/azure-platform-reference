@@ -1,7 +1,12 @@
 name: k8s-e2e
 
 on:
-  workflow_dispatch: {}   # showcase repo: run manually; see README for the PR/push triggers used in production
+  workflow_dispatch: {}
+  pull_request:
+    paths: ["app/**", "deploy/**", ".github/workflows/k8s-e2e.yml"]
+  push:
+    branches: [main]
+    paths: ["app/**", "deploy/**", ".github/workflows/k8s-e2e.yml"]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

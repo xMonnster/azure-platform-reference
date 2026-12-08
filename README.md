@@ -7,9 +7,9 @@ a platform/DevOps team owns - CI/CD, IaC, GitOps, secrets, identity, observabili
 Everything here is generic and uses placeholder IDs (`xMonnster`, `example.com`, zero GUIDs).
 No employer code or data is included.
 
-> **Showcase mode.** Workflows are set to `workflow_dispatch` (manual) and the OpenTofu code is
-> meant to be read, not applied. Applying `infra/` would create billable Azure resources (AKS,
-> Log Analytics, ACR). Each workflow notes the triggers it would use in production.
+> **Note.** CI runs on every PR (GitHub-hosted runners, no cloud credentials). The OpenTofu code is
+> validated, linted and scanned in CI but meant to be read, not applied. Applying `infra/` would create billable Azure resources (AKS,
+> Log Analytics, ACR).
 
 ## What is inside
 

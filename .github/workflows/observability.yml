@@ -4,7 +4,12 @@
 name: observability
 
 on:
-  workflow_dispatch: {}   # showcase repo: run manually; see README for the PR/push triggers used in production
+  workflow_dispatch: {}
+  pull_request:
+    paths: ["observability/**", "app/**", ".github/workflows/observability.yml"]
+  push:
+    branches: [main]
+    paths: ["observability/**", "app/**", ".github/workflows/observability.yml"]
 
 permissions:
   contents: read
@@ -32,7 +37,7 @@ jobs:
       - run: docker compose up -d traffic alloy
       - name: Wait for data to flow
         run: |
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             n=$(curl -s 'localhost:9090/api/v1/query?query=statusapi_check_up' | jq '.data.result | length')
             [ "$n" -ge 2 ] && break; sleep 5
           done
@@ -41,7 +46,7 @@ jobs:
         run: curl -s 'localhost:9090/api/v1/query?query=statusapi:check_errors:ratio_rate5m' | jq -e '.data.result | length >= 2'
       - name: Logs arrive in Loki
         run: |
-          for i in $(seq 1 20); do
+          for _ in $(seq 1 20); do
             docker compose exec -T loki wget -qO- 'http://localhost:3100/loki/api/v1/labels' | jq -e '.data | index("container")' && exit 0
             sleep 5
           done
